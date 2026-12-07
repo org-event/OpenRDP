@@ -25,7 +25,7 @@ enum FreeRDP {
         return paths.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
 
-    /// "3.32.2", from `sdl-freerdp --version`.
+    /// "3.34.1", from `sdl-freerdp --version`.
     static func version(of binary: URL) async -> String? {
         await Task.detached {
             let p = Process()

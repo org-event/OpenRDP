@@ -1,0 +1,20 @@
+Build against SDL 3.4.22.
+
+FreeRDP 3.34.1 names four SDL events (window settings, gamepad capsense,
+notification actions) from SDL 3.4.22 on, but only SDL's development branch
+(3.5) has them, so the SDL3 client did not compile. Upstream fixed the guard
+after 3.34.1 (FreeRDP commit afaa5ee40, "[client,sdl] guard events with unknown
+target"); drop this patch once a release has it.
+
+diff --git a/client/SDL/SDL3/sdl_utils.cpp b/client/SDL/SDL3/sdl_utils.cpp
+--- a/client/SDL/SDL3/sdl_utils.cpp
++++ b/client/SDL/SDL3/sdl_utils.cpp
+@@ -295,7 +295,7 @@ namespace sdl::utils
+ 			EV_CASE_STR(SDL_EVENT_PINCH_UPDATE);
+ 			EV_CASE_STR(SDL_EVENT_PINCH_END);
+ #endif
+-#if SDL_VERSION_ATLEAST(3, 4, 22)
++#if SDL_VERSION_ATLEAST(3, 5, 0)
+ 			EV_CASE_STR(SDL_EVENT_WINDOW_SETTINGS_CHANGED);
+ 			EV_CASE_STR(SDL_EVENT_GAMEPAD_CAPSENSE_TOUCH);
+ 			EV_CASE_STR(SDL_EVENT_GAMEPAD_CAPSENSE_RELEASE);

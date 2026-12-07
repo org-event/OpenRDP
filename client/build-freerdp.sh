@@ -5,7 +5,9 @@
 #
 #   - SDL3 is built with -DSDL_MAC_NO_SANDBOX, so its keyboard grab stops the
 #     client Mac from taking Cmd+Space and the other system shortcuts;
-#   - FFmpeg has only what FreeRDP uses (H.264 decoding, swscale);
+#   - H.264 is decoded by FreeRDP's own VideoToolbox decoder (the graphics card,
+#     or Apple's software decoder where there is none); FFmpeg has only what
+#     FreeRDP falls back to (H.264 decoding, swscale);
 #   - OpenSSL, jansson, FreeType and libpng are linked in statically;
 #   - WinPR has PNG support, so a screenshot copied on the client Mac (the
 #     pasteboard holds PNG, never BMP) can be pasted on the server.
@@ -25,14 +27,14 @@ export MACOSX_DEPLOYMENT_TARGET=11.0
 jobs=$(sysctl -n hw.ncpu)
 
 # Versions and checksums as in Homebrew's formulae.
-OPENSSL=(4.1.0 https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd)
-FFMPEG=(9.0.2 https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e)
+OPENSSL=(4.1.1 https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62)
+FFMPEG=(9.1 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433)
 JANSSON=(2.15.1 https://github.com/akheron/jansson/releases/download/v2.15.1/jansson-2.15.1.tar.gz 0c7114dc0b2d22a670724a1f95922029d7077c19dbf79a584cb8084d2f267f2f)
 LIBPNG=(1.6.59 https://downloads.sourceforge.net/project/libpng/libpng16/1.6.59/libpng-1.6.59.tar.xz d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389)
 FREETYPE=(2.15.0 https://downloads.sourceforge.net/project/freetype/freetype2/2.15.0/freetype-2.15.0.tar.xz 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5)
-SDL3=(3.4.18 https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3)
+SDL3=(3.4.22 https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427)
 SDL3_TTF=(3.2.2 https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2.tar.gz 63547d58d0185c833213885b635a2c0548201cc8f301e6587c0be1a67e1e045d)
-FREERDP=(3.32.2 https://github.com/FreeRDP/FreeRDP/archive/refs/tags/3.32.2.tar.gz 9ccb8357bf0188044a460de775c7ea289ca7d2a2a917eca0f0a7c4dc9c8b08ea)
+FREERDP=(3.34.1 https://github.com/FreeRDP/FreeRDP/archive/refs/tags/3.34.1.tar.gz 05a471d343984f5d0d0d6f7b568976100b63eb2b3ae23b9ff377f01a779e75be)
 
 for tool in cmake ninja nasm pkg-config; do
     command -v "$tool" >/dev/null || { echo "missing $tool: brew install cmake ninja nasm pkgconf" >&2; exit 1; }
@@ -43,7 +45,7 @@ mkdir -p "$src" "$work/stamps" "$work/logs"
 fetch() {
     local url=$3 sha=$4 file
     file="$src/$(basename "$3")"
-    [[ "$file" == */3.32.2.tar.gz ]] && file="$src/FreeRDP-3.32.2.tar.gz"
+    [[ "$3" == "${FREERDP[1]}" ]] && file="$src/FreeRDP-${FREERDP[0]}.tar.gz"
     if [[ ! -f "$file" ]]; then
         echo "  download $url"
         curl -fsSL -o "$file.part" "$url"
@@ -161,19 +163,22 @@ build_sdl3_ttf() {
 
 build_freerdp() {
     local arch=$1 dir="$work/freerdp-$1"
-    unpack "$src/FreeRDP-3.32.2.tar.gz" "$dir"
+    unpack "$src/FreeRDP-${FREERDP[0]}.tar.gz" "$dir"
     # Our changes to FreeRDP, each explained in its file.
     local patch
     for patch in "$here"/patches/*.patch; do
         patch -d "$dir" -p1 --forward < "$patch"
     done
+    # USE_VERSION_FROM_GIT_TAG=OFF: FreeRDP would read the tag of OpenRDP's own
+    # checkout around it, call itself "FreeRDP 1.7.2" and name its libraries
+    # libfreerdp1 when a release tag sits on HEAD.
     PKG_CONFIG_LIBDIR="$work/prefix-$arch/lib/pkgconfig" PKG_CONFIG_PATH="" \
-    cmake_build "$arch" "$dir" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+    cmake_build "$arch" "$dir" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DUSE_VERSION_FROM_GIT_TAG=OFF \
         -DWITH_CLIENT=ON -DWITH_CLIENT_SDL=ON -DWITH_CLIENT_SDL3=ON -DWITH_CLIENT_SDL2=OFF \
         -DWITH_SDL_LINK_SHARED=ON -DWITH_CLIENT_MAC=OFF -DWITH_X11=OFF -DWITH_WAYLAND=OFF \
         -DWITH_SERVER=OFF -DWITH_SHADOW=OFF -DWITH_PROXY=OFF -DWITH_SAMPLE=OFF -DWITH_MANPAGES=OFF \
         -DWITH_PLATFORM_SERVER=OFF -DWITH_FFMPEG=ON -DWITH_SWSCALE=ON -DWITH_DSP_FFMPEG=OFF \
-        -DWITH_VIDEO_FFMPEG=ON -DWITH_OPENH264=OFF -DWITH_CUPS=OFF -DWITH_PCSC=OFF -DWITH_KRB5=OFF \
+        -DWITH_VIDEO_FFMPEG=ON -DWITH_APPLE_VIDEOTOOLBOX=ON -DWITH_OPENH264=OFF -DWITH_CUPS=OFF -DWITH_PCSC=OFF -DWITH_KRB5=OFF \
         -DWITH_FUSE=OFF -DWITH_JPEG=OFF -DWITH_OPUS=OFF -DWITH_LAME=OFF -DWITH_FAAD2=OFF -DWITH_FAAC=OFF \
         -DWITH_SOXR=OFF -DWITH_URIPARSER=OFF -DWITH_WEBVIEW=OFF -DWITH_AAD=OFF -DWITH_FIDO=OFF \
         -DWITH_CAIRO=OFF -DWITH_LIBSYSTEMD=OFF -DWITH_UNICODE_BUILTIN=ON -DWITH_JANSSON_REQUIRED=ON \

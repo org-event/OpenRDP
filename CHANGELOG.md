@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.7.2-beta.4] - 2026-12-07
+
+### Changed
+
+- OpenRDP Client: FreeRDP 3.34.1 (was 3.32.2), with the security fixes of 3.33.0 and 3.33.1; also OpenSSL 4.1.1, FFmpeg 9.1 and SDL 3.4.22.
+- OpenRDP Client: the graphics card decodes the picture, through FreeRDP's new VideoToolbox decoder, instead of the processor. A large session, such as 4096x2272 on an Intel MacBook, kept about three cores busy; the processor now only converts the changed parts of the screen.
+
+### Fixed
+
+- OpenRDP Client: built from a release tag, it no longer calls its FreeRDP "1.7.2" instead of 3.32.2.
+
 ## [1.7.2-beta.3] - 2026-11-24
 
 ### Fixed

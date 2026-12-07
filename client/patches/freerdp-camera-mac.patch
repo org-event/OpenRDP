@@ -1,74 +1,48 @@
-Redirect the Mac's camera (MS-RDPECAM) with AVFoundation.
+Redirect the Mac's camera (MS-RDPECAM) as MJPEG, with AVFoundation.
 
-FreeRDP's camera channel has only Video4Linux and Android back ends; on macOS
-the build stopped at "libv4l-dev required". This adds a "mac" subsystem
-(channels/rdpecam/client/mac/camera_mac.m): it announces the Mac's cameras,
-the system default first, as RDCamera_Device_<n>, offers their sizes up to
-1920x1080 at up to 30 fps as MJPEG, and compresses each frame with
-VideoToolbox's JPEG encoder. The camera turns on when the server starts the
-stream and off when it stops it.
-
-encoding.c configured an H.264 encoder for every stream, also for MJPEG passed
-through as it is. Our FFmpeg has decoders only, so that failed and no stream
-could start; the encoder is now set up only for H.264 output.
+The OpenRDP server asks the client's camera for MJPEG. FreeRDP's own macOS back
+end (avfoundation, since 3.34) offers only NV12 and H.264, so this adds a "mac"
+subsystem (channels/rdpecam/client/mac/camera_mac.m) and makes it the default
+on macOS: it announces the Mac's cameras, the system default first, as
+RDCamera_Device_<n>, offers their sizes up to 1920x1080 at up to 30 fps as
+MJPEG, and compresses each frame with VideoToolbox's JPEG encoder. The camera
+turns on when the server starts the stream and off when it stops it.
+/vc:rdpecam,sys:avfoundation still picks FreeRDP's back end.
 
 The client asks for the channel with /vc:rdpecam.
 
 diff --color -ruN a/channels/rdpecam/client/CMakeLists.txt b/channels/rdpecam/client/CMakeLists.txt
---- a/channels/rdpecam/client/CMakeLists.txt
-+++ b/channels/rdpecam/client/CMakeLists.txt
-@@ -17,8 +17,10 @@
+--- a/channels/rdpecam/client/CMakeLists.txt	2026-12-07 13:47:56
++++ b/channels/rdpecam/client/CMakeLists.txt	2026-12-07 13:47:56
+@@ -71,6 +71,12 @@
+   add_channel_client_subsystem(${MODULE_PREFIX} ${CHANNEL_NAME} "avfoundation" "")
+ endif()
  
- define_channel_client("rdpecam")
- 
--# currently camera redirect client supported for platforms with Video4Linux or Android
--if(NOT ANDROID)
-+# currently camera redirect client supported for platforms with Video4Linux, Android or macOS
++# OpenRDP: the "mac" back end sends MJPEG, which the OpenRDP server asks for;
++# avfoundation offers only NV12 and H.264.
 +if(APPLE AND NOT IOS)
-+  set(WITH_MAC_CAMERA ON)
-+elseif(NOT ANDROID)
-   find_package(V4L)
-   if(V4L_FOUND)
-     set(WITH_V4L ON)
-@@ -41,4 +43,8 @@
- 
- if(ANDROID)
-   add_channel_client_subsystem(${MODULE_PREFIX} ${CHANNEL_NAME} "android" "")
++  add_channel_client_subsystem(${MODULE_PREFIX} ${CHANNEL_NAME} "mac" "")
 +endif()
 +
-+if(WITH_MAC_CAMERA)
-+  add_channel_client_subsystem(${MODULE_PREFIX} ${CHANNEL_NAME} "mac" "")
+ if(WITH_RDPECAM_MOVIE)
+   add_channel_client_subsystem(${MODULE_PREFIX} ${CHANNEL_NAME} "movie" "")
  endif()
 diff --color -ruN a/channels/rdpecam/client/camera_device_enum_main.c b/channels/rdpecam/client/camera_device_enum_main.c
---- a/channels/rdpecam/client/camera_device_enum_main.c
-+++ b/channels/rdpecam/client/camera_device_enum_main.c
-@@ -569,6 +569,8 @@
- 	ecam->subsystem = "v4l";
+--- a/channels/rdpecam/client/camera_device_enum_main.c	2026-12-07 13:47:56
++++ b/channels/rdpecam/client/camera_device_enum_main.c	2026-12-07 13:48:06
+@@ -607,7 +607,8 @@
  #elif defined(__ANDROID__)
  	ecam->subsystem = "android";
-+#elif defined(__APPLE__)
+ #elif defined(__APPLE__)
+-	ecam->subsystem = "avfoundation";
++	/* OpenRDP: our "mac" back end, for MJPEG; sys:avfoundation picks FreeRDP's own */
 +	ecam->subsystem = "mac";
  #else
  	ecam->subsystem = nullptr;
  #endif
-diff --color -ruN a/channels/rdpecam/client/encoding.c b/channels/rdpecam/client/encoding.c
---- a/channels/rdpecam/client/encoding.c
-+++ b/channels/rdpecam/client/encoding.c
-@@ -123,6 +123,11 @@
- 	if (!ecam_init_video_context(stream))
- 		return FALSE;
- 
-+	/* Only H.264 output needs the encoder. Without one in the build (an FFmpeg
-+	 * with decoders only), configuring it fails and no stream could start. */
-+	if (streamOutputFormat(stream) != CAM_MEDIA_FORMAT_H264)
-+		return TRUE;
-+
- 	const UINT32 framerate =
- 	    stream->currMediaType.FrameRateNumerator / stream->currMediaType.FrameRateDenominator;
- 
 diff --color -ruN a/channels/rdpecam/client/mac/CMakeLists.txt b/channels/rdpecam/client/mac/CMakeLists.txt
---- a/channels/rdpecam/client/mac/CMakeLists.txt
-+++ b/channels/rdpecam/client/mac/CMakeLists.txt
+--- a/channels/rdpecam/client/mac/CMakeLists.txt	1970-01-01 03:00:00
++++ b/channels/rdpecam/client/mac/CMakeLists.txt	2026-12-07 13:47:56
 @@ -0,0 +1,37 @@
 +# FreeRDP: A Remote Desktop Protocol Implementation
 +# FreeRDP cmake build script
@@ -108,8 +82,8 @@ diff --color -ruN a/channels/rdpecam/client/mac/CMakeLists.txt b/channels/rdpeca
 +
 +endif()
 diff --color -ruN a/channels/rdpecam/client/mac/camera_mac.m b/channels/rdpecam/client/mac/camera_mac.m
---- a/channels/rdpecam/client/mac/camera_mac.m
-+++ b/channels/rdpecam/client/mac/camera_mac.m
+--- a/channels/rdpecam/client/mac/camera_mac.m	1970-01-01 03:00:00
++++ b/channels/rdpecam/client/mac/camera_mac.m	2026-12-07 13:47:56
 @@ -0,0 +1,513 @@
 +/**
 + * FreeRDP: A Remote Desktop Protocol Implementation
